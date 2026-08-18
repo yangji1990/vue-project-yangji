@@ -44,6 +44,10 @@ jobs:
           test "$(stat -c%s nllb-200-distilled-600M-ct2-int8/model.bin)" -gt 400000000
           find nllb-200-distilled-600M-ct2-int8 -maxdepth 1 -type f -printf '%f\t%s\n' | sort > MODEL_FILES.txt
           sha256sum nllb-200-distilled-600M-ct2-int8/* > SHA256SUMS.txt
+          split -b 430M -d -a 2 nllb-200-distilled-600M-ct2-int8/model.bin model.bin.part-
+          test -f model.bin.part-00
+          test -f model.bin.part-01
+          rm nllb-200-distilled-600M-ct2-int8/model.bin
 
       - name: Download runtime Python wheels
         shell: bash
@@ -55,10 +59,28 @@ jobs:
             'huggingface-hub>=0.34,<1.0' 'safetensors>=0.4.3' \
             'sentencepiece==0.2.1' 'protobuf<6'
 
-      - name: Upload model artifact
+      - name: Upload model part 1
         uses: actions/upload-artifact@v4
         with:
-          name: nllb-200-distilled-600M-ct2-int8
+          name: nllb-model-part-00
+          path: model.bin.part-00
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload model part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: nllb-model-part-01
+          path: model.bin.part-01
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload NLLB support files
+        uses: actions/upload-artifact@v4
+        with:
+          name: nllb-support-files
           path: |
             nllb-200-distilled-600M-ct2-int8
             wheelhouse
