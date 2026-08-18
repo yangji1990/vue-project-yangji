@@ -1,0 +1,91 @@
+name: Temporary NLLB EN-ZH model transfer
+
+on:
+  push:
+    branches:
+      - tmp-svrf-translation-model-transfer
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Prepare Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install converter dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install 'ctranslate2==4.6.0' 'transformers==4.55.0' 'sentencepiece==0.2.1' 'protobuf<6' 'safetensors>=0.4.3'
+
+      - name: Convert NLLB-200 distilled 600M to CTranslate2 INT8
+        shell: bash
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+        run: |
+          set -euo pipefail
+          ct2-transformers-converter \
+            --model facebook/nllb-200-distilled-600M \
+            --output_dir nllb-200-distilled-600M-ct2-int8 \
+            --quantization int8 \
+            --copy_files tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model generation_config.json
+          test "$(stat -c%s nllb-200-distilled-600M-ct2-int8/model.bin)" -gt 400000000
+          find nllb-200-distilled-600M-ct2-int8 -maxdepth 1 -type f -printf '%f\t%s\n' | sort > MODEL_FILES.txt
+          sha256sum nllb-200-distilled-600M-ct2-int8/* > SHA256SUMS.txt
+          split -b 430M -d -a 2 nllb-200-distilled-600M-ct2-int8/model.bin model.bin.part-
+          test -f model.bin.part-00
+          test -f model.bin.part-01
+          rm nllb-200-distilled-600M-ct2-int8/model.bin
+
+      - name: Download runtime Python wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wheelhouse
+          python -m pip download --dest wheelhouse --only-binary=:all: \
+            'transformers==4.55.0' 'tokenizers>=0.21,<0.22' \
+            'huggingface-hub>=0.34,<1.0' 'safetensors>=0.4.3' \
+            'sentencepiece==0.2.1' 'protobuf<6'
+
+      - name: Upload model part 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: nllb-model-part-00
+          path: model.bin.part-00
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload model part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: nllb-model-part-01
+          path: model.bin.part-01
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload NLLB support files
+        uses: actions/upload-artifact@v4
+        with:
+          name: nllb-support-files
+          path: |
+            nllb-200-distilled-600M-ct2-int8
+            wheelhouse
+            MODEL_FILES.txt
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
