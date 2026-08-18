@@ -1,0 +1,35 @@
+name: Temporary EN-ZH model transfer
+
+on:
+  push:
+    branches:
+      - tmp-svrf-translation-model-transfer
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download Argos English-Chinese model
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors \
+            --output translate-en_zh-1_9.argosmodel \
+            https://data.argosopentech.com/argospm/v1/translate-en_zh-1_9.argosmodel
+          test "$(stat -c%s translate-en_zh-1_9.argosmodel)" -gt 50000000
+          sha256sum translate-en_zh-1_9.argosmodel > SHA256SUMS.txt
+      - name: Upload model artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: translate-en_zh-1_9
+          path: |
+            translate-en_zh-1_9.argosmodel
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
